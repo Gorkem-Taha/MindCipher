@@ -55,3 +55,4 @@ Since this is a Python application, you can run it directly from the source code
 ## 📜 License
 
 This project is licensed under the [MIT License](LICENSE).  
+Developed by **[Görkem Taha Çanakcı](https://github.com/Gorkem-Taha)**
