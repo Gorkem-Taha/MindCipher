@@ -51,3 +51,7 @@ Since this is a Python application, you can run it directly from the source code
    ```bash
    git clone https://github.com/Gorkem-Taha/MindCipher.git
    cd MindCipher
+   ```
+## 📜 License
+
+This project is licensed under the [MIT License](LICENSE).  
