@@ -3,42 +3,43 @@
 [![CI](https://github.com/Gorkem-Taha/MindCipher/actions/workflows/ci.yml/badge.svg)](https://github.com/Gorkem-Taha/MindCipher/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22d3ee.svg)](LICENSE)
 
-**MindCipher** is an interactive web laboratory for exploring the **Chinese Remainder Theorem (CRT)** through a mathematical mind-reading game, live candidate elimination grids, a general `BigInt` congruence solver, and an **Asmuth–Bloom threshold secret sharing** simulator.
+**MindCipher** turns the **Chinese Remainder Theorem (CRT)** into a minimalist mathematical mind-reading trick — available both as an **instant web experience** and as a **Python desktop app** (`main.py`).
 
-> **Live Demo:** [gorkem-taha.github.io/MindCipher](https://gorkem-taha.github.io/MindCipher/) *(deployed automatically from `main` via GitHub Pages)*
-
----
-
-## Modules
-
-### 1. Mind Reader (Game & Live X-Ray Visualizer)
-Think of a secret integer in $[0, M)$ and identify which card contains it for each pairwise-coprime modulus:
-- **Presets & Custom Moduli:** Play with Quick `(3, 5)`, Classic `(3, 5, 7)`, Composite Coprime `(4, 5, 7)`, Master `(3, 5, 7, 11)`, or enter your own pairwise-coprime moduli.
-- **Magician Mode (Shuffle):** Randomizes card orderings so modular patterns stay hidden from the player.
-- **Live X-Ray & Elimination Replay:** Watch the candidate space shrink step by step ($105 \to 35 \to 7 \to 1$) and replay the exact funnel after the reveal.
-- **Constructive Formula Breakdown:** Inspect $M_i = M / m_i$, modular inverses $y_i$ (with expandable Extended Euclidean division traces), and per-modulus verification — or transfer the system directly into **CRT Lab**.
-
-### 2. CRT Lab (General Congruence Solver)
-Solve arbitrary systems of simultaneous congruences $x \equiv a_i \pmod{m_i}$ with exact `BigInt` arithmetic:
-- Automatically uses the **constructive CRT formula** when moduli are pairwise coprime.
-- Seamlessly switches to **Generalized CRT (iterative LCM merging)** when moduli share common factors, checking $\gcd(m_1, m_2) \mid (a_2 - a_1)$ and pinpointing contradictions when no solution exists.
-- Includes historical and edge-case presets (including Sunzi's 3rd-century problem) and an interactive residue grid for $M \le 225$.
-
-### 3. Cipher Lab (Asmuth–Bloom Secret Sharing)
-Experience how CRT powers real-world $(k, n)$ threshold cryptography:
-- Protect an integer or short UTF-8 string by masking $S' = S + \alpha \cdot p$ and distributing modular remainders $y_i = S' \bmod m_i$ across $n$ distinct primes satisfying:
-  $$m_1 m_2 \cdots m_k > p \cdot m_{n-k+2} \cdots m_n$$
-- Toggle shares on and off to observe live CRT reconstruction: selecting $k-1$ shares produces a mathematically plausible but **wrong decoy value** modulo $p$, while activating the $k$-th share unlocks the true secret instantly.
+> **Live Web App:** [gorkem-taha.github.io/MindCipher](https://gorkem-taha.github.io/MindCipher/)
 
 ---
 
-## Tech Stack
+## How the Trick Works
 
-- **Core Math & Crypto:** Pure TypeScript with native `BigInt` (`src/core/`) — zero UI dependencies
-- **UI:** React 19, TypeScript (strict), Tailwind CSS v4, Lucide Icons, EN/TR i18n
-- **Tooling:** Vite, Vitest, ESLint, GitHub Actions (CI + GitHub Pages)
+You think of any integer $x$ between $0$ and $104$. MindCipher shows three sets of shuffled cards and only asks which card contains your number — silently collecting its remainders modulo $3$, $5$, and $7$:
 
-## Local Development
+$$
+\begin{aligned}
+x &\equiv a \pmod{3} \\
+x &\equiv b \pmod{5} \\
+x &\equiv c \pmod{7}
+\end{aligned}
+$$
+
+Because $3$, $5$, and $7$ are pairwise coprime, the **Chinese Remainder Theorem** guarantees a single unique solution in $[0, 105)$:
+
+$$x = (70a + 21b + 15c) \bmod 105$$
+
+After the reveal, click **"How did you know?"** in the web app to watch the live $105 \to 35 \to 7 \to 1$ elimination grid and inspect the exact constructive CRT formula and Extended Euclidean steps.
+
+## Features
+
+- **Distraction-free Magic Flow:** Clean 3-step card selection with optional card shuffling so modular patterns stay hidden.
+- **Interactive Reveal ("How did you know?"):** Step-by-step elimination replay grid and constructive CRT breakdown unlocked only after the trick ends.
+- **Multiple Ranges:** Play with `0–14` (mod 3, 5), `0–104` (mod 3, 5, 7), or `0–139` (mod 4, 5, 7).
+- **Bilingual UI:** English and Turkish (`EN / TR`).
+- **Python Desktop Edition (`main.py`):** Clean, self-contained `customtkinter` desktop application with card shuffling, safe UI scheduling, and formula summary.
+
+---
+
+## Running Locally
+
+### Web App (React + TypeScript + Vite)
 
 **Prerequisites:** Node.js 20+ and `pnpm`.
 
@@ -49,32 +50,36 @@ pnpm install
 pnpm dev
 ```
 
-### Verification Commands
+Verification:
 
 ```bash
-pnpm typecheck   # TypeScript strict check
-pnpm lint        # ESLint (--max-warnings=0)
-pnpm test        # Vitest unit tests (math, CRT, Asmuth-Bloom)
-pnpm build       # Production bundle
-pnpm verify      # Run all checks above in sequence
+pnpm verify   # tsc --noEmit, eslint (--max-warnings=0), vitest, vite build
 ```
+
+### Python Desktop App (`main.py`)
+
+**Prerequisites:** Python 3.10+.
+
+```bash
+pip install -r requirements.txt
+python main.py
+```
+
+For Windows users who prefer a standalone binary, see the [Releases](https://github.com/Gorkem-Taha/MindCipher/releases) page.
+
+---
 
 ## Project Structure
 
 ```text
-src/
-├── core/                  # Pure BigInt math, CRT engine & Asmuth-Bloom crypto
-│   ├── math.ts
-│   ├── crt.ts
-│   ├── secretSharing.ts
-│   └── __tests__/
-├── i18n/                  # Bilingual EN/TR translations & context
-└── components/            # MindReaderTab, CrtLabTab, CipherLabTab, NumberGrid, FormulaBreakdown
+├── main.py                # Python desktop edition (CustomTkinter)
+├── requirements.txt       # Python dependency
+├── src/
+│   ├── core/              # Pure BigInt math & CRT engine + unit tests
+│   ├── i18n/              # EN / TR translations
+│   └── components/        # Minimalist Mind Reader UI, elimination grid & formula breakdown
+└── .github/workflows/     # CI verification & GitHub Pages deployment
 ```
-
-## Legacy v1.0 (Python / CustomTkinter)
-
-The original v1.0 desktop prototype (`main.py` and Windows executable) remains archived under the [`v1.0.0` release](https://github.com/Gorkem-Taha/MindCipher/releases/tag/v1.0.0).
 
 ## License
 

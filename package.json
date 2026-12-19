@@ -2,7 +2,7 @@
   "name": "mindcipher",
   "version": "2.0.0",
   "private": true,
-  "description": "Interactive Chinese Remainder Theorem visualizer, equation solver, and Asmuth-Bloom secret sharing laboratory.",
+  "description": "Minimalist mathematical mind-reading trick and interactive Chinese Remainder Theorem visualizer.",
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "scripts": {

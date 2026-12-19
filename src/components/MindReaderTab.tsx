@@ -2,18 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Eye,
+  ChevronDown,
+  ChevronUp,
   Play,
   RotateCcw,
   Shuffle,
   Sparkles,
-  ExternalLink,
 } from 'lucide-react';
 import {
-  GAME_PRESETS,
   computeEliminationStages,
   generateGroupCards,
-  parseCustomModuli,
   solveCRT,
   type Congruence,
 } from '../core/crt';
@@ -21,36 +19,81 @@ import { useI18n } from '../i18n/useI18n';
 import { NumberGrid } from './NumberGrid';
 import { FormulaBreakdown } from './FormulaBreakdown';
 
-interface MindReaderTabProps {
-  onOpenInSolver: (congruences: Congruence[]) => void;
+type GamePhase = 'intro' | 'playing' | 'reading' | 'revealed';
+
+interface RangeOption {
+  id: 'quick' | 'classic' | 'extended';
+  label: string;
+  moduli: number[];
 }
 
-type GamePhase = 'setup' | 'playing' | 'revealed';
+const RANGE_OPTIONS: readonly RangeOption[] = [
+  { id: 'quick', label: '0–14', moduli: [3, 5] },
+  { id: 'classic', label: '0–104', moduli: [3, 5, 7] },
+  { id: 'extended', label: '0–139', moduli: [4, 5, 7] },
+] as const;
 
-export function MindReaderTab({ onOpenInSolver }: MindReaderTabProps) {
+interface MindReaderTabProps {
+  resetSignal: number;
+}
+
+export function MindReaderTab({ resetSignal }: MindReaderTabProps) {
   const { t } = useI18n();
 
-  const [moduli, setModuli] = useState<number[]>([3, 5, 7]);
-  const [selectedPreset, setSelectedPreset] = useState<string>('classic');
-  const [customInput, setCustomInput] = useState<string>('3, 5, 8');
-  const [customError, setCustomError] = useState<string | null>(null);
-
-  const [shuffleMode, setShuffleMode] = useState<boolean>(false);
-  const [liveXray, setLiveXray] = useState<boolean>(true);
+  const [rangeId, setRangeId] = useState<RangeOption['id']>('classic');
+  const [shuffleMode, setShuffleMode] = useState<boolean>(true);
   const [seed, setSeed] = useState<number>(1337);
 
-  const [phase, setPhase] = useState<GamePhase>('setup');
+  const [phase, setPhase] = useState<GamePhase>('intro');
   const [stepIndex, setStepIndex] = useState<number>(0);
   const [remainders, setRemainders] = useState<number[]>([]);
 
-  // Reveal replay stage: 0 = initial full space, 1..moduli.length = after step k
+  const [showMath, setShowMath] = useState<boolean>(false);
   const [replayStep, setReplayStep] = useState<number>(3);
   const [isReplaying, setIsReplaying] = useState<boolean>(false);
+
+  const activeRange =
+    RANGE_OPTIONS.find((opt) => opt.id === rangeId) ?? RANGE_OPTIONS[1]!;
+  const moduli = activeRange.moduli;
 
   const maxExclusive = useMemo(
     () => moduli.reduce((acc, m) => acc * m, 1),
     [moduli],
   );
+
+  // Reset to intro if user clicks brand logo
+  useEffect(() => {
+    if (resetSignal > 0) {
+      setPhase('intro');
+      setStepIndex(0);
+      setRemainders([]);
+      setShowMath(false);
+      setIsReplaying(false);
+    }
+  }, [resetSignal]);
+
+  // Brief suspense transition before revealing the number
+  useEffect(() => {
+    if (phase !== 'reading') return;
+    const timer = window.setTimeout(() => {
+      setReplayStep(moduli.length);
+      setPhase('revealed');
+    }, 1050);
+    return () => window.clearTimeout(timer);
+  }, [phase, moduli.length]);
+
+  // Replay timer when user watches the elimination funnel
+  useEffect(() => {
+    if (!isReplaying) return;
+    if (replayStep >= moduli.length) {
+      setIsReplaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setReplayStep((prev) => prev + 1);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [isReplaying, replayStep, moduli.length]);
 
   const currentModulus = moduli[stepIndex] ?? moduli[0] ?? 3;
 
@@ -75,11 +118,6 @@ export function MindReaderTab({ onOpenInSolver }: MindReaderTabProps) {
     [maxExclusive],
   );
 
-  const liveSurvivors = useMemo(() => {
-    if (eliminationStages.length === 0) return fullSpace;
-    return eliminationStages[eliminationStages.length - 1]!.survivors;
-  }, [eliminationStages, fullSpace]);
-
   const replaySurvivors = useMemo(() => {
     if (replayStep === 0) return fullSpace;
     return eliminationStages[replayStep - 1]?.survivors ?? fullSpace;
@@ -94,61 +132,29 @@ export function MindReaderTab({ onOpenInSolver }: MindReaderTabProps) {
     return solveCRT(eqs);
   }, [moduli, remainders]);
 
-  // Replay timer effect
-  useEffect(() => {
-    if (!isReplaying) return;
-    if (replayStep >= moduli.length) {
-      setIsReplaying(false);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setReplayStep((prev) => prev + 1);
-    }, 950);
-    return () => window.clearTimeout(timer);
-  }, [isReplaying, replayStep, moduli.length]);
-
-  const handleSelectPreset = (presetId: string, presetModuli: number[]) => {
-    setSelectedPreset(presetId);
-    setModuli([...presetModuli]);
-    setCustomError(null);
-  };
-
-  const handleApplyCustom = () => {
-    const parsed = parseCustomModuli(customInput);
-    if (!parsed.valid) {
-      setCustomError(
-        parsed.error ? t.mindReader.customErrors[parsed.error] : null,
-      );
-      return;
-    }
-    setCustomError(null);
-    setSelectedPreset('custom');
-    setModuli(parsed.moduli);
-  };
-
-  const startGame = () => {
+  const startTrick = () => {
     setSeed((prev) => (prev + 7919) % 100000);
     setRemainders([]);
     setStepIndex(0);
+    setShowMath(false);
+    setIsReplaying(false);
     setPhase('playing');
   };
 
-  const handleChooseGroup = (rem: number) => {
+  const handleChooseCard = (rem: number) => {
     const nextRemainders = [...remainders.slice(0, stepIndex), rem];
     setRemainders(nextRemainders);
 
     if (stepIndex + 1 < moduli.length) {
       setStepIndex(stepIndex + 1);
     } else {
-      setReplayStep(moduli.length);
-      setIsReplaying(false);
-      setPhase('revealed');
+      setPhase('reading');
     }
   };
 
   const handleBack = () => {
     if (stepIndex === 0) {
-      setPhase('setup');
+      setPhase('intro');
       setRemainders([]);
     } else {
       const prevIdx = stepIndex - 1;
@@ -157,280 +163,146 @@ export function MindReaderTab({ onOpenInSolver }: MindReaderTabProps) {
     }
   };
 
+  const toggleExplanation = () => {
+    setShowMath((prev) => {
+      const next = !prev;
+      if (next) {
+        setReplayStep(0);
+        setIsReplaying(true);
+      } else {
+        setIsReplaying(false);
+      }
+      return next;
+    });
+  };
+
   const triggerReplay = () => {
     setReplayStep(0);
     setIsReplaying(true);
   };
 
-  const handleInspectInSolver = () => {
-    const eqs: Congruence[] = moduli.map((m, i) => ({
-      remainder: BigInt(remainders[i] ?? 0),
-      modulus: BigInt(m),
-    }));
-    onOpenInSolver(eqs);
-  };
-
   return (
-    <section className="space-y-6">
-      {/* SETUP PHASE */}
-      {phase === 'setup' && (
-        <div className="grid gap-6 lg:grid-cols-5">
-          <div className="glass-panel rounded-2xl p-6 lg:col-span-3">
-            <div className="mb-5">
-              <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 font-mono text-xs text-cyan-300">
-                <Sparkles className="h-3.5 w-3.5" />
-                {moduli.map((m) => `mod ${m}`).join(' · ')}
-              </div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                {t.mindReader.title}
-              </h1>
-              <p className="mt-2 text-sm leading-relaxed text-slate-400">
-                {t.mindReader.description}
-              </p>
-            </div>
+    <section className="mx-auto w-full max-w-4xl">
+      {/* INTRO STAGE — Clean, focused, mysterious */}
+      {phase === 'intro' && (
+        <div className="animate-fade-up flex min-h-[72vh] flex-col items-center justify-center py-8 text-center">
+          <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-cyan-400/30 bg-cyan-500/10 shadow-[0_0_40px_rgba(34,211,238,0.16)]">
+            <svg viewBox="0 0 64 64" className="h-9 w-9" fill="none" aria-hidden="true">
+              <circle cx="24" cy="28" r="13" stroke="#22d3ee" strokeWidth="3" />
+              <circle cx="40" cy="28" r="13" stroke="#f59e0b" strokeWidth="3" />
+              <circle cx="32" cy="40" r="13" stroke="#10b981" strokeWidth="3" />
+              <circle cx="32" cy="32" r="4" fill="#22d3ee" />
+            </svg>
+          </div>
 
-            {/* Presets */}
-            <div className="mb-5">
-              <label className="mb-2.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                {t.mindReader.selectPreset}
-              </label>
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {GAME_PRESETS.map((preset) => {
-                  const meta = t.mindReader.presets[preset.id];
-                  const active = selectedPreset === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleSelectPreset(preset.id, preset.moduli)}
-                      className={`rounded-xl border p-3.5 text-left transition ${
-                        active
-                          ? 'border-cyan-400/70 bg-cyan-500/12 shadow-[0_0_20px_rgba(34,211,238,0.08)]'
-                          : 'border-slate-800 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-900'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-display text-sm font-semibold text-white">
-                          {meta.name}
-                        </span>
-                        <span className="font-mono text-[11px] text-cyan-300">
-                          M = {preset.maxExclusive}
-                        </span>
-                      </div>
-                      <p className="mt-1 font-mono text-xs text-slate-400">
-                        {meta.detail}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <span className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/80 px-3.5 py-1 font-mono text-xs text-cyan-300">
+            <Sparkles className="h-3.5 w-3.5" />
+            {t.mindReader.badge}
+          </span>
 
-            {/* Custom moduli */}
-            <div className="mb-6 rounded-xl border border-slate-800/90 bg-slate-950/60 p-4">
-              <label
-                htmlFor="custom-moduli-input"
-                className="mb-2 block text-xs font-medium text-slate-300"
-              >
-                {t.mindReader.customModuli}
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="custom-moduli-input"
-                  type="text"
-                  value={customInput}
-                  onChange={(e) => setCustomInput(e.target.value)}
-                  placeholder={t.mindReader.customPlaceholder}
-                  className="w-full rounded-lg border border-slate-700/90 bg-slate-900 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none transition focus:border-cyan-400"
-                />
+          <h1 className="font-display text-4xl font-bold tracking-tight text-white sm:text-6xl">
+            {t.mindReader.heroTitle}
+          </h1>
+
+          <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-400 sm:text-lg">
+            {t.mindReader.heroSubtitle(maxExclusive, moduli.length)}
+          </p>
+
+          <button
+            type="button"
+            onClick={startTrick}
+            className="mt-9 inline-flex items-center gap-2.5 rounded-full bg-cyan-400 px-9 py-4 font-display text-base font-bold text-slate-950 shadow-[0_0_32px_rgba(34,211,238,0.32)] transition hover:scale-[1.02] hover:bg-cyan-300 active:scale-[0.99]"
+          >
+            {t.mindReader.startButton}
+            <ArrowRight className="h-5 w-5" />
+          </button>
+
+          {/* Subtle minimal preferences strip */}
+          <div className="mt-12 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-400">
+            <div className="inline-flex items-center gap-1 rounded-full border border-slate-800/90 bg-slate-900/60 p-1">
+              <span className="px-2.5 text-[11px] text-slate-500">
+                {t.mindReader.rangeLabel}
+              </span>
+              {RANGE_OPTIONS.map((opt) => (
                 <button
+                  key={opt.id}
                   type="button"
-                  onClick={handleApplyCustom}
-                  className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-100 transition hover:border-cyan-400/60 hover:text-cyan-300"
+                  onClick={() => setRangeId(opt.id)}
+                  className={`rounded-full px-3 py-1 font-mono text-xs transition ${
+                    rangeId === opt.id
+                      ? 'bg-cyan-500/20 font-semibold text-cyan-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
                 >
-                  {t.mindReader.applyCustom}
+                  {opt.label}
                 </button>
-              </div>
-              {customError && (
-                <p className="mt-2 text-xs text-rose-400">{customError}</p>
-              )}
-            </div>
-
-            {/* Mode switches */}
-            <div className="mb-6 grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setShuffleMode((v) => !v)}
-                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
-                  shuffleMode
-                    ? 'border-amber-400/50 bg-amber-500/10'
-                    : 'border-slate-800 bg-slate-900/50 hover:border-slate-700'
-                }`}
-              >
-                <Shuffle
-                  className={`mt-0.5 h-4 w-4 shrink-0 ${
-                    shuffleMode ? 'text-amber-300' : 'text-slate-500'
-                  }`}
-                />
-                <div>
-                  <div className="text-xs font-semibold text-white">
-                    {t.mindReader.shuffleLabel}
-                  </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                    {t.mindReader.shuffleDesc}
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setLiveXray((v) => !v)}
-                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
-                  liveXray
-                    ? 'border-cyan-400/50 bg-cyan-500/10'
-                    : 'border-slate-800 bg-slate-900/50 hover:border-slate-700'
-                }`}
-              >
-                <Eye
-                  className={`mt-0.5 h-4 w-4 shrink-0 ${
-                    liveXray ? 'text-cyan-300' : 'text-slate-500'
-                  }`}
-                />
-                <div>
-                  <div className="text-xs font-semibold text-white">
-                    {t.mindReader.xrayLabel}
-                  </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                    {t.mindReader.xrayDesc}
-                  </p>
-                </div>
-              </button>
+              ))}
             </div>
 
             <button
               type="button"
-              onClick={startGame}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 px-6 py-3.5 font-display text-sm font-bold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300 sm:text-base"
+              onClick={() => setShuffleMode((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs transition ${
+                shuffleMode
+                  ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'
+                  : 'border-slate-800 bg-slate-900/60 text-slate-500 hover:text-slate-300'
+              }`}
             >
-              {t.mindReader.startButton}
-              <ArrowRight className="h-4 w-4" />
+              <Shuffle className="h-3.5 w-3.5" />
+              {t.mindReader.shuffleToggle}
             </button>
-          </div>
-
-          {/* Right preview panel */}
-          <div className="flex flex-col justify-between gap-4 lg:col-span-2">
-            <div className="glass-panel rounded-2xl p-6">
-              <p className="font-mono text-xs uppercase tracking-wider text-cyan-400">
-                0 — {maxExclusive - 1}
-              </p>
-              <p className="mt-2 font-display text-xl font-bold text-white">
-                {t.mindReader.rangePrompt(maxExclusive)}
-              </p>
-              <div className="mt-5 space-y-2.5">
-                {moduli.map((m, idx) => {
-                  const afterCount = moduli
-                    .slice(0, idx + 1)
-                    .reduce((acc, cur) => Math.floor(acc / cur), maxExclusive);
-                  return (
-                    <div
-                      key={`${m}-${idx}`}
-                      className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 font-mono text-xs"
-                    >
-                      <span className="text-cyan-300">
-                        {t.mindReader.stepPreview(idx + 1, m)}
-                      </span>
-                      <span className="text-slate-400">
-                        → <strong className="text-emerald-300">{afterCount}</strong>{' '}
-                        {t.mindReader.remainingSuffix}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <NumberGrid
-              total={maxExclusive}
-              survivors={fullSpace}
-              moduli={moduli}
-              title={t.mindReader.allCandidates}
-            />
           </div>
         </div>
       )}
 
-      {/* PLAYING PHASE */}
+      {/* PLAYING STAGE — Pure card selection, no math spoilers */}
       {phase === 'playing' && (
-        <div className="space-y-5">
-          {/* Top bar */}
-          <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5 sm:px-5">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleBack}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 hover:text-white"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                {t.mindReader.back}
-              </button>
-              <div>
-                <h2 className="font-display text-base font-bold text-white sm:text-lg">
-                  {t.mindReader.phaseTitle(stepIndex + 1, moduli.length, currentModulus)}
-                </h2>
-                <p className="text-xs text-slate-400">{t.mindReader.whichGroup}</p>
-              </div>
-            </div>
+        <div className="animate-fade-up space-y-6 py-2">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={handleBack}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {t.mindReader.back}
+            </button>
 
+            {/* Minimal step dots */}
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setLiveXray((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                  liveXray
-                    ? 'border-cyan-400/50 bg-cyan-500/12 text-cyan-300'
-                    : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Eye className="h-3.5 w-3.5" />
-                X-Ray
-              </button>
-              <button
-                type="button"
-                onClick={() => setPhase('setup')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-rose-500/50 hover:text-rose-300"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                {t.mindReader.restart}
-              </button>
-            </div>
-          </div>
-
-          {/* Step progress indicators */}
-          <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${moduli.length}, minmax(0, 1fr))` }}>
-            {moduli.map((m, idx) => {
-              const done = idx < stepIndex;
-              const current = idx === stepIndex;
-              return (
-                <div
-                  key={`${m}-${idx}`}
-                  className={`rounded-lg border px-3 py-2 font-mono text-xs transition ${
-                    done
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                      : current
-                        ? 'border-cyan-400/60 bg-cyan-500/12 text-cyan-200'
-                        : 'border-slate-800 bg-slate-900/50 text-slate-500'
+              {moduli.map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`h-2 rounded-full transition-all duration-300 ${
+                    idx < stepIndex
+                      ? 'w-6 bg-emerald-400'
+                      : idx === stepIndex
+                        ? 'w-8 bg-cyan-400'
+                        : 'w-2 bg-slate-700'
                   }`}
-                >
-                  mod {m}
-                  {done && remainders[idx] !== undefined && (
-                    <span className="ml-1.5 font-bold">→ {remainders[idx]}</span>
-                  )}
-                </div>
-              );
-            })}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPhase('intro')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t.mindReader.restart}</span>
+            </button>
           </div>
 
-          {/* Selection cards */}
+          <div className="text-center">
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan-400">
+              {t.mindReader.stepBadge(stepIndex + 1, moduli.length)}
+            </p>
+            <h2 className="mt-1.5 font-display text-2xl font-bold text-white sm:text-3xl">
+              {t.mindReader.whichCard}
+            </h2>
+          </div>
+
           <div
             className={`grid gap-4 ${
               currentModulus <= 3
@@ -440,29 +312,27 @@ export function MindReaderTab({ onOpenInSolver }: MindReaderTabProps) {
                   : 'md:grid-cols-2 lg:grid-cols-3'
             }`}
           >
-            {cards.map((nums, rem) => (
+            {cards.map((nums, cardIdx) => (
               <div
-                key={rem}
-                className="glass-panel flex flex-col justify-between rounded-2xl p-4 transition hover:border-cyan-400/45"
+                key={cardIdx}
+                className="glass-panel group flex flex-col justify-between rounded-2xl p-4 transition duration-200 hover:border-cyan-400/50"
               >
                 <div>
                   <div className="mb-3 flex items-center justify-between">
-                    <span className="font-display text-sm font-bold text-white">
-                      {t.mindReader.groupLabel(rem)}
+                    <span className="font-display text-sm font-bold tracking-wide text-slate-100">
+                      {t.mindReader.cardLabel(cardIdx)}
                     </span>
-                    {liveXray && (
-                      <span className="rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] text-cyan-300">
-                        {t.mindReader.groupRemainderHint(rem, currentModulus)}
-                      </span>
-                    )}
+                    <span className="font-mono text-[11px] text-slate-500">
+                      {nums.length}
+                    </span>
                   </div>
 
-                  <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-800/80 bg-slate-950/75 p-3">
+                  <div className="rounded-xl border border-slate-800/80 bg-slate-950/70 p-3">
                     <div className="grid grid-cols-5 gap-1.5 text-center font-mono text-xs text-slate-200 sm:grid-cols-6">
                       {nums.map((n) => (
                         <span
                           key={n}
-                          className="rounded bg-slate-900/90 py-1 text-slate-200"
+                          className="rounded bg-slate-900/80 py-1 text-slate-200"
                         >
                           {n}
                         </span>
@@ -473,135 +343,156 @@ export function MindReaderTab({ onOpenInSolver }: MindReaderTabProps) {
 
                 <button
                   type="button"
-                  onClick={() => handleChooseGroup(rem)}
-                  className="mt-4 w-full rounded-xl border border-cyan-400/55 bg-cyan-500/10 py-2.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950 sm:text-sm"
+                  onClick={() => handleChooseCard(cardIdx)}
+                  className="mt-4 w-full rounded-xl border border-cyan-400/45 bg-cyan-500/10 py-2.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950 sm:text-sm"
                 >
-                  {t.mindReader.selectGroup}
+                  {t.mindReader.selectCard}
                 </button>
               </div>
             ))}
           </div>
-
-          {liveXray && (
-            <NumberGrid
-              total={maxExclusive}
-              survivors={liveSurvivors}
-              moduli={moduli}
-            />
-          )}
         </div>
       )}
 
-      {/* REVEALED PHASE */}
-      {phase === 'revealed' && finalSolution?.solvable && finalSolution.solution !== undefined && (
-        <div className="space-y-6">
-          {/* Hero result banner */}
-          <div className="glass-panel relative overflow-hidden rounded-2xl border-emerald-500/35 p-6 text-center sm:p-10">
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(16,185,129,0.16),transparent_65%)]" />
-            <div className="relative">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-emerald-300">
-                {t.mindReader.revealedLabel}
-              </p>
-              <div className="my-3 font-display text-7xl font-bold tracking-tight text-emerald-300 drop-shadow-[0_0_28px_rgba(16,185,129,0.35)] sm:text-8xl">
-                {finalSolution.solution.toString()}
-              </div>
-              <div className="mb-6 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-slate-300">
-                {moduli.map((m, idx) => (
-                  <span
-                    key={`${m}-${idx}`}
-                    className="rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1"
+      {/* READING SUSPENSE STAGE */}
+      {phase === 'reading' && (
+        <div className="animate-fade-up flex min-h-[65vh] flex-col items-center justify-center text-center">
+          <div className="relative mb-6 flex h-24 w-24 items-center justify-center">
+            <div className="animate-spin-slow absolute inset-0 rounded-full border-2 border-cyan-400/20 border-t-cyan-400" />
+            <svg viewBox="0 0 64 64" className="h-12 w-12" fill="none" aria-hidden="true">
+              <circle cx="24" cy="28" r="13" stroke="#22d3ee" strokeWidth="3" />
+              <circle cx="40" cy="28" r="13" stroke="#f59e0b" strokeWidth="3" />
+              <circle cx="32" cy="40" r="13" stroke="#10b981" strokeWidth="3" />
+              <circle cx="32" cy="32" r="4.5" fill="#22d3ee" />
+            </svg>
+          </div>
+          <p className="font-mono text-sm tracking-[0.2em] text-cyan-300 uppercase">
+            {t.mindReader.readingMind}
+          </p>
+        </div>
+      )}
+
+      {/* REVEALED STAGE — Big reveal first, math unlocked on demand */}
+      {phase === 'revealed' &&
+        finalSolution?.solvable &&
+        finalSolution.solution !== undefined && (
+          <div className="animate-fade-up space-y-6 py-4">
+            <div className="glass-panel relative overflow-hidden rounded-3xl border-emerald-500/35 px-6 py-12 text-center sm:py-16">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(16,185,129,0.18),transparent_65%)]" />
+              <div className="relative">
+                <p className="font-mono text-xs uppercase tracking-[0.25em] text-emerald-300">
+                  {t.mindReader.revealedLabel}
+                </p>
+                <div className="my-4 font-display text-8xl font-bold tracking-tight text-emerald-300 drop-shadow-[0_0_36px_rgba(16,185,129,0.38)] sm:text-9xl">
+                  {finalSolution.solution.toString()}
+                </div>
+
+                <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMath(false);
+                      setPhase('intro');
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full bg-cyan-400 px-7 py-3 font-display text-sm font-bold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.28)] transition hover:bg-cyan-300"
                   >
-                    {finalSolution.solution!.toString()} ≡{' '}
-                    <strong className="text-cyan-300">{remainders[idx]}</strong> (mod {m})
-                  </span>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setPhase('setup')}
-                  className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2.5 font-display text-sm font-bold text-slate-950 transition hover:bg-cyan-300"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  {t.mindReader.playAgain}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleInspectInSolver}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-300"
-                >
-                  <ExternalLink className="h-4 w-4" />
-                  {t.mindReader.openInSolver}
-                </button>
+                    <RotateCcw className="h-4 w-4" />
+                    {t.mindReader.playAgain}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleExplanation}
+                    className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/90 px-6 py-3 text-sm font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-300"
+                  >
+                    {showMath
+                      ? t.mindReader.hideExplanation
+                      : t.mindReader.howDidItWork}
+                    {showMath ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
+
+            {/* Progressive disclosure: CRT explanation revealed only when asked */}
+            {showMath && (
+              <div className="animate-fade-up space-y-5">
+                <div className="glass-panel rounded-2xl p-5">
+                  <p className="text-sm leading-relaxed text-slate-300">
+                    {t.mindReader.explanationSummary(
+                      moduli.length,
+                      moduli.join(', '),
+                      maxExclusive,
+                    )}
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsReplaying(false);
+                          setReplayStep(0);
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 font-mono text-xs transition ${
+                          replayStep === 0
+                            ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200'
+                            : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {t.mindReader.allCandidates} ({maxExclusive})
+                      </button>
+                      {eliminationStages.map((stage) => (
+                        <button
+                          key={stage.step}
+                          type="button"
+                          onClick={() => {
+                            setIsReplaying(false);
+                            setReplayStep(stage.step);
+                          }}
+                          className={`rounded-lg border px-2.5 py-1 font-mono text-xs transition ${
+                            replayStep === stage.step
+                              ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
+                              : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {t.mindReader.stepOf(stage.step, moduli.length)}: mod{' '}
+                          {stage.modulus} ≡ {stage.remainder} ({stage.survivors.length})
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={triggerReplay}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/10 px-3 py-1 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-500/20"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      {t.mindReader.replayElimination}
+                    </button>
+                  </div>
+                </div>
+
+                <NumberGrid
+                  total={maxExclusive}
+                  survivors={replaySurvivors}
+                  moduli={moduli}
+                  finalWinner={
+                    replayStep === moduli.length
+                      ? Number(finalSolution.solution)
+                      : null
+                  }
+                />
+
+                <FormulaBreakdown solution={finalSolution} />
+              </div>
+            )}
           </div>
-
-          {/* Interactive Elimination Replay */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-lg font-bold text-white">
-                {t.mindReader.howItWorked}
-              </h2>
-              <button
-                type="button"
-                onClick={triggerReplay}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/10 px-3.5 py-1.5 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-500/20"
-              >
-                <Play className="h-3.5 w-3.5" />
-                {t.mindReader.replayElimination}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsReplaying(false);
-                  setReplayStep(0);
-                }}
-                className={`rounded-lg border px-3 py-1.5 font-mono text-xs transition ${
-                  replayStep === 0
-                    ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200'
-                    : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {t.mindReader.allCandidates} ({maxExclusive})
-              </button>
-              {eliminationStages.map((stage) => (
-                <button
-                  key={stage.step}
-                  type="button"
-                  onClick={() => {
-                    setIsReplaying(false);
-                    setReplayStep(stage.step);
-                  }}
-                  className={`rounded-lg border px-3 py-1.5 font-mono text-xs transition ${
-                    replayStep === stage.step
-                      ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
-                      : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {t.mindReader.stepOf(stage.step, moduli.length)}: mod {stage.modulus} ≡{' '}
-                  {stage.remainder} ({stage.survivors.length})
-                </button>
-              ))}
-            </div>
-
-            <NumberGrid
-              total={maxExclusive}
-              survivors={replaySurvivors}
-              moduli={moduli}
-              finalWinner={
-                replayStep === moduli.length ? Number(finalSolution.solution) : null
-              }
-            />
-          </div>
-
-          {/* Step-by-step Formula Breakdown */}
-          <FormulaBreakdown solution={finalSolution} />
-        </div>
-      )}
+        )}
     </section>
   );
 }

@@ -1,62 +1,35 @@
 import { useState } from 'react';
 import { I18nProvider } from './i18n/context';
 import { useI18n } from './i18n/useI18n';
-import { Header, type ActiveTab } from './components/Header';
+import { Header } from './components/Header';
 import { MindReaderTab } from './components/MindReaderTab';
-import { CrtLabTab } from './components/CrtLabTab';
-import { CipherLabTab } from './components/CipherLabTab';
-import type { Congruence } from './core/crt';
 
 function AppShell() {
   const { t } = useI18n();
-  const [activeTab, setActiveTab] = useState<ActiveTab>('mind-reader');
-  const [solverTransfer, setSolverTransfer] = useState<{
-    version: number;
-    equations: Congruence[] | null;
-  }>({ version: 0, equations: null });
-
-  const handleOpenInSolver = (equations: Congruence[]) => {
-    setSolverTransfer((prev) => ({
-      version: prev.version + 1,
-      equations,
-    }));
-    setActiveTab('crt-lab');
-  };
+  const [resetSignal, setResetSignal] = useState(0);
 
   return (
     <div className="bg-grid-subtle flex min-h-screen flex-col">
-      <Header activeTab={activeTab} onSelectTab={setActiveTab} />
+      <Header onBrandClick={() => setResetSignal((n) => n + 1)} />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
-        {activeTab === 'mind-reader' && (
-          <MindReaderTab onOpenInSolver={handleOpenInSolver} />
-        )}
-        {activeTab === 'crt-lab' && (
-          <CrtLabTab
-            key={solverTransfer.version}
-            initialEquations={solverTransfer.equations}
-          />
-        )}
-        {activeTab === 'cipher-lab' && <CipherLabTab />}
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-6 sm:px-6">
+        <MindReaderTab resetSignal={resetSignal} />
       </main>
 
-      <footer className="border-t border-slate-800/70 bg-[#090b10]/70 py-5">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 text-xs text-slate-500 sm:px-6">
+      <footer className="border-t border-slate-800/50 py-4">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 text-xs text-slate-500 sm:px-6">
           <span>
             <strong className="font-display text-slate-300">MindCipher</strong> ·{' '}
-            {t.footer.builtWith}
+            {t.footer.tagline}
           </span>
-          <span>
-            {t.footer.license} ·{' '}
-            <a
-              href="https://github.com/Gorkem-Taha"
-              target="_blank"
-              rel="noreferrer"
-              className="text-slate-400 underline-offset-2 transition hover:text-cyan-300 hover:underline"
-            >
-              Görkem Taha Çanakcı
-            </a>
-          </span>
+          <a
+            href="https://github.com/Gorkem-Taha"
+            target="_blank"
+            rel="noreferrer"
+            className="text-slate-400 transition hover:text-cyan-300"
+          >
+            Görkem Taha Çanakcı
+          </a>
         </div>
       </footer>
     </div>
