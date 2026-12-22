@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="public/favicon.svg" alt="MindCipher Logo" width="76" height="76" />
+<img src="docs/banner.webp" alt="MindCipher — Chinese Remainder Puzzle" width="880" />
 
-# MindCipher
+<br /><br />
 
 **A minimalist mathematical mind-reading trick powered by the Chinese Remainder Theorem.**
 
